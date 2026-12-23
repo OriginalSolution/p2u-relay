@@ -3,6 +3,16 @@ Public booking-code lookup + live scores for predict2u.com.
 
 GET /health, GET /code/:book/:code (sportybet, footballcom, msport, betika, betpawa), GET /events?ids=sr:match:...
 
+## Live SportyBet booking codes
+
+`POST /sportybet/share` (alias `POST /api/:country/orders/share`) creates a real SportyBet booking code for a custom slip. CORS allows `https://betagree.com`, `https://www.betagree.com`, Predict2U, localhost, and `*`.
+
+```json
+{ "country": "gh", "selections": [{ "eventId": "sr:match:...", "marketId": "1", "outcomeId": "1", "specifier": null }] }
+```
+
+The relay strips Simulated Reality League (SRL) selections, rejects slips with more than 50 legs, forwards the rest to `https://www.sportybet.com/api/{country}/orders/share`, and returns `{ ok, shareCode, code, shareURL, loadUrl, legCount, data: { shareCode, shareURL } }`. Upstream failures are returned as JSON errors; booking codes are never invented.
+
 ## Private live admin analytics
 
 - Owner console: `/admin` (session-cookie login, 12-hour expiry).

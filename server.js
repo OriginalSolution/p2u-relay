@@ -2,6 +2,7 @@
 const crypto=require('crypto');
 const http=require('http');
 const adminAnalytics=require('./admin');
+const sportyShare=require('./sportybet-share');
 const PORT=process.env.PORT||10000;
 const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const ORIG=[/^https:\/\/(www\.)?predict2u\.com$/,/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
@@ -101,7 +102,15 @@ const BOOKS={sportybet:c=>sporty('www.sportybet.com',c),footballcom:c=>sporty('w
 let currentPath='';
 function send(res,code,obj,origin){const h={'Content-Type':'application/json','Cache-Control':'public, max-age=30',Vary:'Origin'};
   if(origin&&ORIG.some(r=>r.test(origin))){h['Access-Control-Allow-Origin']=origin;h['Access-Control-Allow-Methods']='GET, POST, OPTIONS';h['Access-Control-Allow-Headers']='Content-Type'}if(/^\/(pay|unlock)/.test(currentPath||''))h['Cache-Control']='no-store';res.writeHead(code,h);res.end(code===204?'':JSON.stringify(obj))}
-http.createServer(async(req,res)=>{const o=req.headers.origin,u=new URL(req.url,'http://x'),p=u.pathname;
+const server=http.createServer(async(req,res)=>{const o=req.headers.origin,u=new URL(req.url,'http://x'),p=u.pathname;
+  if(sportyShare.isSharePath(p)){
+    if(req.method!=='OPTIONS'){
+      const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();
+      if(limited(ip))return sportyShare.sendShare(res,429,{ok:false,error:'rate limited (60/min)'},o);
+    }
+    try{return await sportyShare.handleShare(req,res,p,o,body)}
+    catch(e){if(!res.headersSent)return sportyShare.sendShare(res,502,{ok:false,error:'SportyBet booking unavailable',detail:String(e.message||e)},o);return}
+  }
   if(req.method==='OPTIONS'&&(p==='/analytics/collect'||p==='/live/hit'))return adminAnalytics.handle(req,res,p,o);
   if(req.method==='OPTIONS')return send(res,204,{},o);
   currentPath=p;
@@ -119,4 +128,7 @@ http.createServer(async(req,res)=>{const o=req.headers.origin,u=new URL(req.url,
     if(p==='/events'){const ids=(u.searchParams.get('ids')||'').split(',').filter(x=>/^sr:match:\d+$/.test(x)).slice(0,80);
       const r=await Promise.all(ids.map(ev)),out={};r.forEach(e=>{if(e)out[e.eventId]=e});return send(res,200,{events:out,fetched:Date.now()},o)}
     send(res,404,{error:'not found'},o)}catch(e){send(res,502,{error:'upstream error',detail:String(e.message||e)},o)}
-}).listen(PORT,()=>console.log('relay on',PORT));
+});
+function listen(port=PORT){return new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,()=>resolve(server))})}
+if(require.main===module)listen().then(()=>console.log('relay on',PORT));
+module.exports={server,listen};
